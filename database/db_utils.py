@@ -6,8 +6,8 @@ through get_connection() / init_db() only — nothing else opens sqlite
 directly. This keeps DB concerns in one module.
 """
 
-import sqlite3
 import os
+import sqlite3
 import sys
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -26,7 +26,7 @@ def get_connection() -> sqlite3.Connection:
 
 def init_db() -> None:
     """Create all tables if they do not already exist. Safe to call every run."""
-    with open(_SCHEMA_PATH, "r", encoding="utf-8") as f:
+    with open(_SCHEMA_PATH, encoding="utf-8") as f:
         schema_sql = f.read()
     conn = get_connection()
     try:

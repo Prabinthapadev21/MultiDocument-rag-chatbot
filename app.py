@@ -10,20 +10,25 @@ Streamlit entry point. Pulls together:
 Run with:  streamlit run app.py
 """
 
-import streamlit as st
-import sys
 import os
+import sys
+
+import streamlit as st
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
+from auth.auth_service import authenticate_user, register_user
+from config import LLM_PROVIDER_DEFAULT, MAX_UPLOAD_MB, TOP_K_DEFAULT
 from database.db_utils import init_db
-from auth.auth_service import register_user, authenticate_user
-from services.document_service import process_and_store_document, list_documents_for_user
-from services.history_service import save_qa, get_history_for_user
+from qa.qa_engine import SUPPORTED_PROVIDERS, answer_question
 from retrieval.retriever import Retriever
-from retrieval.vector_store import get_chunks_for_document, get_all_chunks_for_user
-from qa.qa_engine import answer_question
-from config import TOP_K_DEFAULT
+from retrieval.vector_store import get_all_chunks_for_user, get_chunks_for_document
+from services.document_service import (
+    delete_document,
+    list_documents_for_user,
+    process_and_store_document,
+)
+from services.history_service import get_history_for_user, save_qa
 
 st.set_page_config(page_title="RAG QA System", page_icon="📚", layout="wide")
 
@@ -101,6 +106,8 @@ def render_upload_page(user_id: int):
         with st.spinner("Parsing → Chunking → Embedding → Storing..."):
             try:
                 file_bytes = uploaded_file.read()
+                if len(file_bytes) > MAX_UPLOAD_MB * 1024 * 1024:
+                    raise ValueError(f"File धेरै ठूलो छ (max {MAX_UPLOAD_MB} MB)।")
                 result = process_and_store_document(
                     file_bytes=file_bytes,
                     filename=uploaded_file.name,
@@ -108,7 +115,10 @@ def render_upload_page(user_id: int):
                     user_id=user_id,
                     retriever=retriever,
                 )
-                st.success(f"✅ Stored! Document ID: {result['document_id']} — {result['num_chunks']} chunks created.")
+                st.success(
+                    f"✅ Stored! Document ID: {result['document_id']} — "
+                    f"{result['num_chunks']} chunks created."
+                )
                 with st.expander("Preview of extracted text"):
                     st.text(result["preview_text"])
             except Exception as e:
@@ -121,7 +131,15 @@ def render_upload_page(user_id: int):
         st.info("अहिलेसम्म कुनै document upload गरिएको छैन।")
     else:
         for d in docs:
-            st.write(f"📄 **{d['filename']}** — type: `{d['doc_type']}` — uploaded: {d['uploaded_at']} (doc id: {d['id']})")
+            col_info, col_btn = st.columns([6, 1])
+            col_info.write(
+                f"📄 **{d['filename']}** — type: `{d['doc_type']}` — "
+                f"uploaded: {d['uploaded_at']} (doc id: {d['id']})"
+            )
+            if col_btn.button("🗑️ Delete", key=f"del_{d['id']}"):
+                delete_document(d["id"], user_id)
+                st.session_state.last_retrieved = []
+                st.rerun()
 
 
 # =======================================================================
@@ -142,7 +160,7 @@ def render_chunk_viewer_page(user_id: int):
     if choice == "-- All documents --":
         chunks = get_all_chunks_for_user(user_id)
     else:
-        chunks = get_chunks_for_document(doc_options[choice])
+        chunks = get_chunks_for_document(doc_options[choice], user_id)
 
     st.write(f"कुल chunk संख्या: **{len(chunks)}**")
     for c in chunks:
@@ -159,9 +177,8 @@ def render_chunk_viewer_page(user_id: int):
 def render_qa_page(user_id: int):
     st.header("❓ Question Answering")
 
-    api_key = st.session_state.get("anthropic_api_key", "")
-    if not api_key:
-        st.warning("Sidebar मा Anthropic API key राख्नुहोस् (उत्तर दिनको लागि चाहिन्छ)।")
+    provider = st.session_state.get("llm_provider", LLM_PROVIDER_DEFAULT)
+    api_key = st.session_state.get("llm_api_key", "") or None
 
     top_k = st.slider("कति chunk retrieve गर्ने (top_k)", min_value=1, max_value=10, value=TOP_K_DEFAULT)
     question = st.text_input("तपाईंको प्रश्न लेख्नुहोस्")
@@ -176,7 +193,7 @@ def render_qa_page(user_id: int):
         else:
             with st.spinner("Generating answer..."):
                 try:
-                    answer = answer_question(question, retrieved, api_key)
+                    answer = answer_question(question, retrieved, api_key=api_key, provider=provider)
                     st.markdown("### उत्तर")
                     st.write(answer)
                     save_qa(user_id, question, answer, [c["id"] for c in retrieved])
@@ -207,11 +224,18 @@ def render_main_app():
     user = st.session_state.user
     st.sidebar.title(f"👋 Hi, {user['username']}")
 
+    providers = list(SUPPORTED_PROVIDERS)
+    st.sidebar.selectbox(
+        "LLM provider",
+        providers,
+        index=providers.index(LLM_PROVIDER_DEFAULT) if LLM_PROVIDER_DEFAULT in providers else 0,
+        key="llm_provider",
+    )
     st.sidebar.text_input(
-        "Anthropic API Key",
+        "API key (optional)",
         type="password",
-        key="anthropic_api_key",
-        help="Question answering गर्न यो चाहिन्छ। https://console.anthropic.com मा बनाउन सकिन्छ।",
+        key="llm_api_key",
+        help="खाली छोड्नुभयो भने .env / Streamlit secrets को GROQ_API_KEY वा ANTHROPIC_API_KEY प्रयोग हुन्छ।",
     )
 
     page = st.sidebar.radio("Navigation", ["📤 Upload", "🧩 View Chunks", "❓ Ask a Question"])

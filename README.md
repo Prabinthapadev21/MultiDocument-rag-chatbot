@@ -1,79 +1,130 @@
-# RAG QA System (Streamlit + SQLite)
+# Multi-Document RAG Chatbot
 
-Modular Retrieval-Augmented-Generation app with login, multi-format
-document ingestion (JSON / Markdown / PDF), chunk inspection, and a
-question-answering interface that shows exactly which chunks were
-retrieved for each answer.
+[![CI](https://github.com/Prabinthapadev21/MultiDocument-rag-chatbot/actions/workflows/ci.yml/badge.svg)](https://github.com/Prabinthapadev21/MultiDocument-rag-chatbot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
+
+A small, readable **Retrieval-Augmented Generation** app built with Streamlit and SQLite.
+Upload PDFs, JSON and Markdown files, see exactly how they were chunked, ask questions,
+and see **which chunks were retrieved** for every answer.
+
+It is meant to be easy to read and easy to change: every stage of the RAG pipeline
+(load → chunk → embed → store → retrieve → answer) lives in its own small module.
 
 ## Features
-- **Login / Register** — SQLite-backed auth, salted PBKDF2 password hashing.
-- **Document upload** — JSON, Markdown, PDF.
-  - PDF is **parsed** first (text extracted page-by-page via `pypdf`).
-  - JSON / Markdown are already text, so they go **directly to chunking**
-    (JSON is flattened into readable `key: value` lines first).
-- **Chunk viewer** — browse every stored chunk, per document or across all documents.
-- **Retrieval-augmented QA** — question → embed → cosine-similarity search
-  over your chunks → **retrieved chunks are shown in the UI** → Claude
-  generates a grounded answer citing chunk numbers.
-- **QA history** — past questions/answers + which chunk ids were used.
 
-## Project layout (modular by responsibility)
+- **Multi-user login** — SQLite-backed accounts, salted PBKDF2-SHA256 password hashing,
+  constant-time comparison, and per-user data isolation.
+- **Multi-format ingestion**
+  - **PDF** → parsed with [LlamaParse](https://github.com/run-llama/llama_parse) into Markdown
+    (keeps headings and tables).
+  - **JSON** → flattened into readable `key.path: value` lines.
+  - **Markdown / text** → used as-is.
+- **Sentence-aware chunking** with LlamaIndex's `SentenceSplitter`.
+- **Offline embeddings by default** — scikit-learn hashing vectorizer, no model download.
+  Swap in `SentenceTransformerEmbedder` with one line for semantic embeddings.
+- **Transparent retrieval** — retrieved chunks and similarity scores are shown next to every answer.
+- **Pluggable LLM** — answer with **Groq** (Llama 3.3 70B) or **Anthropic Claude**, chosen in the sidebar.
+- **Grounded answers** — the model is told to answer only from the context and cite `[chunk N]`.
+- **Chunk viewer, document delete, and QA history.**
+
+## How it works
+
 ```
-rag_app/
-├── app.py                     # Streamlit UI / entry point
-├── config.py                  # all tunables in one place
-├── database/
-│   ├── schema.sql              # table definitions
-│   └── db_utils.py             # connection + init
-├── auth/
-│   └── auth_service.py         # register / login logic
-├── ingestion/
-│   ├── loaders.py              # json / markdown / pdf -> text
-│   └── chunker.py              # text -> overlapping chunks
-├── retrieval/
-│   ├── embeddings.py           # BaseEmbedder + HashingEmbedder (default)
-│   ├── vector_store.py         # persist + cosine-similarity search
-│   └── retriever.py            # embed query + search, one call
-├── qa/
-│   └── qa_engine.py            # build prompt, call Claude
-└── services/
-    ├── document_service.py     # orchestrates upload -> parse -> chunk -> embed -> store
-    └── history_service.py      # QA history persistence
+ upload ──► loaders.py ──► chunker.py ──► embeddings.py ──► vector_store.py (SQLite)
+                                                                   │
+ question ──► retriever.py ──► cosine top-k ◄──────────────────────┘
+                   │
+                   └──► qa_engine.py ──► Groq / Claude ──► answer + cited chunks
 ```
 
-Each layer only talks to the layer below it through a small function
-interface, so you can swap pieces independently, e.g.:
-- Swap `HashingEmbedder` → `SentenceTransformerEmbedder` in `retrieval/embeddings.py` for higher-quality embeddings.
-- Swap SQLite vector search in `vector_store.py` → FAISS/Chroma/pgvector without touching `retriever.py` or the UI.
-- Swap the LLM call in `qa_engine.py` for a different provider.
+## Quick start
 
-## Setup
+Requires Python 3.11+.
+
 ```bash
-cd rag_app
+git clone https://github.com/Prabinthapadev21/MultiDocument-rag-chatbot.git
+cd MultiDocument-rag-chatbot
+
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+
+cp .env.example .env             # then add your API keys
 streamlit run app.py
 ```
 
-On first run, `app_data.db` (SQLite) is created automatically with all
-tables (`users`, `documents`, `chunks`, `qa_history`).
+The SQLite database (`app_data.db`) is created automatically on first run.
 
-## Using it
-1. **Register** a username/password, then **login**.
-2. In the sidebar, paste your **Anthropic API key** (needed only for
-   the "Ask a Question" step — get one at https://console.anthropic.com).
-3. Go to **Upload**, pick file type (`pdf` / `json` / `markdown`),
-   upload the file, click **Process & Store**.
-4. Go to **View Chunks** to inspect exactly how your document was split.
-5. Go to **Ask a Question**, type a question, click **Ask**.
-   You'll see the **retrieved chunks** (with similarity scores) and
-   the generated answer underneath.
+### API keys
 
-## Notes
-- Default embedder (`HashingEmbedder`) needs no model download and
-  works fully offline/local — good for getting started fast. It uses
-  scikit-learn's hashing-trick vectorizer (word + bigram features).
-  For better semantic matching on larger corpora, switch to
-  `SentenceTransformerEmbedder` (see `retrieval/embeddings.py`).
-- All data (users, documents, chunks, embeddings, QA history) lives in
-  the single `app_data.db` SQLite file — easy to back up or inspect
-  directly with any SQLite browser.
+| Variable | Needed for | Get one |
+|---|---|---|
+| `GROQ_API_KEY` | Answers with `LLM_PROVIDER=groq` (default) | https://console.groq.com |
+| `ANTHROPIC_API_KEY` | Answers with `LLM_PROVIDER=anthropic` | https://console.anthropic.com |
+| `LLAMA_CLOUD_API_KEY` | PDF uploads only | https://cloud.llamaindex.ai |
+
+Keys are read from `.env`, then from Streamlit secrets (`.streamlit/secrets.toml` or
+Streamlit Cloud). You can also paste a key into the sidebar for the current session.
+JSON and Markdown uploads, chunking, and retrieval work with **no keys at all**.
+
+## Usage
+
+1. **Register** and **log in**.
+2. **Upload** — choose a file type, upload, click **Process & Store**.
+3. **View Chunks** — inspect how each document was split.
+4. **Ask a Question** — pick `top_k`, ask, and read the answer with its retrieved chunks.
+
+## Project layout
+
+```
+.
+├── app.py                    # Streamlit UI / entry point
+├── config.py                 # all tunables + secret loading
+├── auth/auth_service.py      # register / login
+├── database/
+│   ├── schema.sql            # users, documents, chunks, qa_history
+│   └── db_utils.py           # connection + init
+├── ingestion/
+│   ├── loaders.py            # pdf / json / markdown -> text
+│   └── chunker.py            # text -> sentence-aware chunks
+├── retrieval/
+│   ├── embeddings.py         # BaseEmbedder, HashingEmbedder, SentenceTransformerEmbedder
+│   ├── vector_store.py       # store embeddings + cosine search
+│   └── retriever.py          # embed query + search
+├── qa/qa_engine.py           # prompt building + Groq / Claude call
+├── services/
+│   ├── document_service.py   # upload pipeline + delete
+│   └── history_service.py    # QA history
+└── tests/                    # pytest suite (no network or API keys needed)
+```
+
+### Swapping components
+
+- **Embeddings:** change `get_default_embedder()` in `retrieval/embeddings.py`.
+  If you change the embedder, re-upload your documents so stored vectors match.
+- **Vector store:** replace `vector_store.py` with FAISS / Chroma / pgvector; `retriever.py`
+  and the UI don't change.
+- **LLM:** add a `_call_<provider>()` function in `qa/qa_engine.py` and list it in
+  `SUPPORTED_PROVIDERS`.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+pytest          # run tests
+ruff check .    # lint
+```
+
+CI runs both on every push and pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Limitations
+
+- Vector search loads a user's embeddings into memory. That's fine for hundreds of
+  documents; for much larger collections, switch to a dedicated vector store.
+- The default hashing embedder matches words, not meaning. Use sentence-transformers
+  for semantic search.
+
+## License
+
+[MIT](LICENSE)

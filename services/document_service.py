@@ -10,13 +10,14 @@ Flow:
   JSON / MD  -> load_*_bytes (already text) -> chunk_text -> embed -> store
 """
 
-import sys
 import os
+import sys
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from database.db_utils import get_connection
-from ingestion.loaders import load_document
 from ingestion.chunker import chunk_text
+from ingestion.loaders import load_document
+from retrieval import vector_store
 from retrieval.retriever import Retriever
 
 
@@ -36,7 +37,14 @@ def process_and_store_document(
     if not raw_text.strip():
         raise ValueError("यो file बाट कुनै text निकाल्न सकिएन (खाली वा unsupported content)।")
 
-    # 2. Save the document record (with full parsed text) first
+    # 2. Chunk + embed before touching the DB, so a failure here can't
+    #    leave a document row with no chunks behind.
+    chunks = chunk_text(raw_text)
+    if not chunks:
+        raise ValueError("Text निकालियो तर chunk बनाउन सकिएन।")
+    embeddings = retriever.embed_texts(chunks)
+
+    # 3. Save the document and its chunks in a single transaction.
     conn = get_connection()
     try:
         cur = conn.execute(
@@ -44,20 +52,13 @@ def process_and_store_document(
             (user_id, filename, doc_type, raw_text),
         )
         document_id = cur.lastrowid
+        chunk_ids = vector_store.add_chunks(document_id, user_id, chunks, embeddings, conn=conn)
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
-
-    # 3. Chunk the text
-    chunks = chunk_text(raw_text)
-    if not chunks:
-        raise ValueError("Text चयन गरियो तर chunk बनाउन सकिएन।")
-
-    # 4. Embed + persist chunks
-    embeddings = retriever.embed_texts(chunks)
-    from retrieval import vector_store
-
-    chunk_ids = vector_store.add_chunks(document_id, user_id, chunks, embeddings)
 
     return {
         "document_id": document_id,
@@ -71,9 +72,22 @@ def list_documents_for_user(user_id: int) -> list[dict]:
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT id, filename, doc_type, uploaded_at FROM documents WHERE user_id = ? ORDER BY uploaded_at DESC",
+            """SELECT id, filename, doc_type, uploaded_at FROM documents
+               WHERE user_id = ? ORDER BY uploaded_at DESC, id DESC""",
             (user_id,),
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def delete_document(document_id: int, user_id: int) -> bool:
+    """Delete a document and its chunks. Only the owner can delete. Returns True if deleted."""
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM chunks WHERE document_id = ? AND user_id = ?", (document_id, user_id))
+        cur = conn.execute("DELETE FROM documents WHERE id = ? AND user_id = ?", (document_id, user_id))
+        conn.commit()
+        return cur.rowcount > 0
     finally:
         conn.close()

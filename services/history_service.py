@@ -6,8 +6,8 @@ ids were retrieved for each answer (so "view retrieved chunks" can be
 replayed later from history too).
 """
 
-import sys
 import os
+import sys
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from database.db_utils import get_connection

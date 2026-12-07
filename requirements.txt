@@ -1,30 +1,18 @@
-streamlit
-python-dotenv
+# Web UI
+streamlit>=1.36
+python-dotenv>=1.0
 
-groq
-tavily-python
+# LLM providers (pick one at runtime: groq or anthropic)
+groq>=0.9
+anthropic>=0.40
 
-chromadb
-sentence-transformers
+# Document parsing + chunking
+llama-parse>=0.5
+llama-index-core>=0.11
 
-llama-parse
-llama-index-core
+# Embeddings + vector search
+numpy>=1.26
+scikit-learn>=1.4
 
-pypdf
-markdown
-
-sqlalchemy
-bcrypt
-
-pandas
-numpy
-
-requests
-aiohttp
-
-python-docx
-reportlab
-
-langchain
-langchain-core
-langchain-text-splitters
+# Optional: higher-quality semantic embeddings (see retrieval/embeddings.py)
+# sentence-transformers>=3.0

@@ -15,10 +15,11 @@ or a hosted embedding API — both implement the same BaseEmbedder
 interface, so nothing else in the app has to change.
 """
 
-from abc import ABC, abstractmethod
-import numpy as np
-import sys
 import os
+import sys
+from abc import ABC, abstractmethod
+
+import numpy as np
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import EMBEDDING_DIM

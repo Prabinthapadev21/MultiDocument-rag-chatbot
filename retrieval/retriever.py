@@ -6,13 +6,13 @@ closest chunks. This is the object the QA engine and the "view
 retrieved chunks" UI both call.
 """
 
-import sys
 import os
+import sys
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import TOP_K_DEFAULT
-from retrieval.embeddings import get_default_embedder
 from retrieval import vector_store
+from retrieval.embeddings import get_default_embedder
 
 
 class Retriever:

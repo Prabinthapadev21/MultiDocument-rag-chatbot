@@ -12,46 +12,26 @@ Unlike a simple word-based sliding window, this preserves:
 This generally improves retrieval quality for RAG systems.
 """
 
-import sys
 import os
+import sys
 
 from llama_index.core.node_parser import SentenceSplitter
 
-sys.path.append(
-    os.path.dirname(
-        os.path.dirname(
-            os.path.abspath(__file__)
-        )
-    )
-)
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config import CHUNK_SIZE_WORDS, CHUNK_OVERLAP_WORDS
-
-
-splitter = SentenceSplitter(
-    chunk_size=CHUNK_SIZE_WORDS,
-    chunk_overlap=CHUNK_OVERLAP_WORDS,
-)
+from config import CHUNK_OVERLAP_TOKENS, CHUNK_SIZE_TOKENS
 
 
 def chunk_text(
     text: str,
-    chunk_size: int = CHUNK_SIZE_WORDS,
-    overlap: int = CHUNK_OVERLAP_WORDS,
+    chunk_size: int = CHUNK_SIZE_TOKENS,
+    overlap: int = CHUNK_OVERLAP_TOKENS,
 ) -> list[str]:
-    """
-    Split text into semantic chunks.
-
-    The default splitter is created from config values, but custom
-    values can still be passed if needed.
-    """
-
-    if not text.strip():
+    """Split text into sentence-aware chunks of roughly `chunk_size` tokens."""
+    if not text or not text.strip():
         return []
+    if overlap >= chunk_size:
+        raise ValueError("overlap must be smaller than chunk_size")
 
-    local_splitter = SentenceSplitter(
-        chunk_size=chunk_size,
-        chunk_overlap=overlap,
-    )
-
-    return local_splitter.split_text(text)
+    splitter = SentenceSplitter(chunk_size=chunk_size, chunk_overlap=overlap)
+    return [c for c in splitter.split_text(text) if c.strip()]

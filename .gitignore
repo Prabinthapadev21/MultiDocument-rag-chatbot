@@ -12,4 +12,9 @@ __pycache__/
 *.db
 
 # macOS
-.DS_Store.env
+.DS_Store
+.venv/
+.pytest_cache/
+.ruff_cache/
+.streamlit/secrets.toml
+

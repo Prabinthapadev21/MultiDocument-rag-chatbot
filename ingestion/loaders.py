@@ -8,11 +8,10 @@ import json
 import os
 import tempfile
 
-from llama_parse import LlamaParse
 from config import LLAMA_CLOUD_API_KEY
 
 
-def get_parser() -> LlamaParse:
+def get_parser():
     """
     Create a LlamaParse instance.
 
@@ -27,6 +26,9 @@ def get_parser() -> LlamaParse:
             "1. .env (for local development)\n"
             "2. Streamlit Secrets (for deployment)"
         )
+
+    # Imported lazily so JSON/Markdown ingestion (and the tests) don't need it.
+    from llama_parse import LlamaParse
 
     return LlamaParse(
         api_key=LLAMA_CLOUD_API_KEY,

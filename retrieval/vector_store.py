@@ -8,10 +8,11 @@ enough — no separate vector DB needed. The interface below is narrow
 enough that swapping in FAISS/Chroma later only touches this file.
 """
 
-import sqlite3
-import numpy as np
-import sys
 import os
+import sqlite3
+import sys
+
+import numpy as np
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from database.db_utils import get_connection
@@ -25,30 +26,48 @@ def _deserialize(blob: bytes) -> np.ndarray:
     return np.frombuffer(blob, dtype=np.float32)
 
 
-def add_chunks(document_id: int, user_id: int, chunks: list[str], embeddings: np.ndarray) -> list[int]:
-    """Store chunk texts + embeddings for a document. Returns list of new chunk ids."""
-    conn = get_connection()
+def add_chunks(
+    document_id: int,
+    user_id: int,
+    chunks: list[str],
+    embeddings: np.ndarray,
+    conn: sqlite3.Connection | None = None,
+) -> list[int]:
+    """Store chunk texts + embeddings for a document. Returns list of new chunk ids.
+
+    Pass an open `conn` to make this part of a larger transaction; the caller
+    is then responsible for committing.
+    """
+    if len(chunks) != len(embeddings):
+        raise ValueError("chunks and embeddings must have the same length")
+
+    own_conn = conn is None
+    conn = conn or get_connection()
     ids = []
     try:
-        for idx, (content, emb) in enumerate(zip(chunks, embeddings)):
+        for idx, (content, emb) in enumerate(zip(chunks, embeddings, strict=True)):
             cur = conn.execute(
                 """INSERT INTO chunks (document_id, user_id, chunk_index, content, embedding)
                    VALUES (?, ?, ?, ?, ?)""",
                 (document_id, user_id, idx, content, _serialize(emb)),
             )
             ids.append(cur.lastrowid)
-        conn.commit()
+        if own_conn:
+            conn.commit()
         return ids
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
-def get_chunks_for_document(document_id: int) -> list[dict]:
+def get_chunks_for_document(document_id: int, user_id: int) -> list[dict]:
+    """Chunks of one document, scoped to its owner."""
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT id, chunk_index, content FROM chunks WHERE document_id = ? ORDER BY chunk_index",
-            (document_id,),
+            """SELECT id, chunk_index, content FROM chunks
+               WHERE document_id = ? AND user_id = ? ORDER BY chunk_index""",
+            (document_id, user_id),
         ).fetchall()
         return [dict(r) for r in rows]
     finally:
@@ -85,27 +104,24 @@ def search(query_embedding: np.ndarray, user_id: int, top_k: int = 4) -> list[di
     finally:
         conn.close()
 
-    if not rows:
+    if not rows or top_k <= 0:
         return []
 
+    # Vectorised cosine similarity: one matrix product instead of a Python loop.
+    matrix = np.vstack([_deserialize(row["embedding"]) for row in rows])
     q = query_embedding.astype(np.float32)
-    q_norm = np.linalg.norm(q) + 1e-8
+    norms = np.linalg.norm(matrix, axis=1) * np.linalg.norm(q) + 1e-8
+    scores = (matrix @ q) / norms
 
-    scored = []
-    for row in rows:
-        vec = _deserialize(row["embedding"])
-        v_norm = np.linalg.norm(vec) + 1e-8
-        sim = float(np.dot(q, vec) / (q_norm * v_norm))
-        scored.append(
-            {
-                "id": row["id"],
-                "document_id": row["document_id"],
-                "chunk_index": row["chunk_index"],
-                "content": row["content"],
-                "filename": row["filename"],
-                "score": sim,
-            }
-        )
-
-    scored.sort(key=lambda x: x["score"], reverse=True)
-    return scored[:top_k]
+    top = np.argsort(-scores)[:top_k]
+    return [
+        {
+            "id": rows[i]["id"],
+            "document_id": rows[i]["document_id"],
+            "chunk_index": rows[i]["chunk_index"],
+            "content": rows[i]["content"],
+            "filename": rows[i]["filename"],
+            "score": float(scores[i]),
+        }
+        for i in top
+    ]

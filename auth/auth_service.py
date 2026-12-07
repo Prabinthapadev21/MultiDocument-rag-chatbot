@@ -7,11 +7,12 @@ extra dependency needed).
 """
 
 import hashlib
+import hmac
 import os
 import sys
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import PBKDF2_ITERATIONS, SALT_BYTES
+from config import MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, SALT_BYTES
 from database.db_utils import get_connection
 
 
@@ -25,8 +26,8 @@ def register_user(username: str, password: str) -> tuple[bool, str]:
     username = username.strip()
     if not username or not password:
         return False, "Username र password खाली हुन मिल्दैन।"
-    if len(password) < 4:
-        return False, "Password कम्तिमा 4 character हुनुपर्छ।"
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return False, f"Password कम्तिमा {MIN_PASSWORD_LENGTH} character हुनुपर्छ।"
 
     conn = get_connection()
     try:
@@ -52,14 +53,21 @@ def authenticate_user(username: str, password: str) -> tuple[bool, dict | None, 
     try:
         cur = conn.execute("SELECT * FROM users WHERE username = ?", (username.strip(),))
         row = cur.fetchone()
+        # Same message for unknown user and wrong password, so the login
+        # form can't be used to discover which usernames exist.
+        invalid = (False, None, "Username वा password मिलेन।")
         if row is None:
-            return False, None, "User फेला परेन।"
+            return invalid
 
         salt = bytes.fromhex(row["salt"])
         expected_hash = _hash_password(password, salt)
-        if expected_hash != row["password_hash"]:
-            return False, None, "Password मिलेन।"
+        if not hmac.compare_digest(expected_hash, row["password_hash"]):
+            return invalid
 
-        return True, dict(row), "Login सफल भयो।"
+        user = dict(row)
+        # Never keep password material in the Streamlit session.
+        user.pop("password_hash", None)
+        user.pop("salt", None)
+        return True, user, "Login सफल भयो।"
     finally:
         conn.close()
