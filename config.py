@@ -29,6 +29,10 @@ def _get_secret(name: str) -> str | None:
         return None
 
 
+# Semantic version (MAJOR.MINOR.PATCH). Bump it with each release and
+# add a matching entry to CHANGELOG.md.
+__version__ = "1.0.0"
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.getenv("RAG_DB_PATH", os.path.join(BASE_DIR, "app_data.db"))
 

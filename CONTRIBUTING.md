@@ -33,6 +33,13 @@ pytest
 - A FAISS or Chroma backend for `retrieval/vector_store.py`
 - Exporting QA history to CSV
 
+## Releasing a new version (maintainers)
+
+1. Bump `__version__` in `config.py` (bug fix → PATCH, new feature → MINOR, breaking change → MAJOR).
+2. Move the `Unreleased` notes in `CHANGELOG.md` under a new version heading with today's date.
+3. Commit, then tag and push: `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
+4. On GitHub, open **Releases → Draft a new release**, pick the tag, and paste the changelog notes.
+
 ## Reporting bugs
 
 Open an issue with steps to reproduce, what you expected, what happened, and your

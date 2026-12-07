@@ -18,7 +18,7 @@ import streamlit as st
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from auth.auth_service import authenticate_user, register_user
-from config import LLM_PROVIDER_DEFAULT, MAX_UPLOAD_MB, TOP_K_DEFAULT
+from config import LLM_PROVIDER_DEFAULT, MAX_UPLOAD_MB, TOP_K_DEFAULT, __version__
 from database.db_utils import init_db
 from qa.qa_engine import SUPPORTED_PROVIDERS, answer_question
 from retrieval.retriever import Retriever
@@ -239,6 +239,8 @@ def render_main_app():
     )
 
     page = st.sidebar.radio("Navigation", ["📤 Upload", "🧩 View Chunks", "❓ Ask a Question"])
+
+    st.sidebar.caption(f"v{__version__}")
 
     if st.sidebar.button("Logout"):
         st.session_state.user = None

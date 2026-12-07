@@ -1,6 +1,7 @@
 # Multi-Document RAG Chatbot
 
 [![CI](https://github.com/Prabinthapadev21/MultiDocument-rag-chatbot/actions/workflows/ci.yml/badge.svg)](https://github.com/Prabinthapadev21/MultiDocument-rag-chatbot/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Prabinthapadev21/MultiDocument-rag-chatbot?sort=semver)](https://github.com/Prabinthapadev21/MultiDocument-rag-chatbot/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
 
@@ -124,6 +125,12 @@ CI runs both on every push and pull request. See [CONTRIBUTING.md](CONTRIBUTING.
   documents; for much larger collections, switch to a dedicated vector store.
 - The default hashing embedder matches words, not meaning. Use sentence-transformers
   for semantic search.
+
+## Versioning
+
+This project follows [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
+The current version is in `config.py` (`__version__`) and shown in the app sidebar.
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ## License
 
